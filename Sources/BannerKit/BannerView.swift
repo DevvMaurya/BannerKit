@@ -30,6 +30,7 @@ public final class BannerView: UIView {
         cardView.backgroundColor = style.backgroundColor
         cardView.layer.cornerRadius = style.cornerRadius
         cardView.layer.cornerCurve = .continuous
+        cardView.layer.borderWidth = style.borderWidth
         cardView.layer.masksToBounds = true
         addSubview(cardView)
         pin(cardView, to: self)
@@ -61,20 +62,11 @@ public final class BannerView: UIView {
         let root = UIStackView()
         root.axis = .horizontal
         root.alignment = .center
-        root.spacing = 12
+        root.spacing = style.iconBadgeColor == nil ? 12 : 14
         root.translatesAutoresizingMaskIntoConstraints = false
 
-        if let image = item.icon ?? item.kind.defaultIconName.flatMap({ UIImage(systemName: $0) }) {
-            let iconView = UIImageView(image: image)
-            iconView.tintColor = style.iconTintColor
-            iconView.contentMode = .scaleAspectFit
-            iconView.setContentHuggingPriority(.required, for: .horizontal)
-            iconView.setContentCompressionResistancePriority(.required, for: .horizontal)
-            NSLayoutConstraint.activate([
-                iconView.widthAnchor.constraint(equalToConstant: style.iconSize),
-                iconView.heightAnchor.constraint(equalToConstant: style.iconSize)
-            ])
-            root.addArrangedSubview(iconView)
+        if let image = resolveIcon(style: style) {
+            root.addArrangedSubview(makeIconView(image: image, style: style))
         }
         root.addArrangedSubview(textStack)
 
@@ -89,12 +81,78 @@ public final class BannerView: UIView {
 
         isAccessibilityElement = true
         accessibilityLabel = [item.title, item.message].compactMap { $0 }.joined(separator: ", ")
+
+        updateDynamicColors()
+    }
+
+    // MARK: Icon
+
+    private func resolveIcon(style: BannerStyle) -> UIImage? {
+        if let custom = item.icon { return custom }
+        guard let name = item.kind.defaultIconName else { return nil }
+        let config = UIImage.SymbolConfiguration(
+            pointSize: style.iconBadgeColor == nil ? style.iconSize : style.iconGlyphSize,
+            weight: style.iconBadgeColor == nil ? .regular : .heavy
+        )
+        return UIImage(systemName: name, withConfiguration: config)
+            ?? UIImage(systemName: "info.circle.fill")
+    }
+
+    private func makeIconView(image: UIImage, style: BannerStyle) -> UIView {
+        guard let badgeColor = style.iconBadgeColor else {
+            let iconView = UIImageView(image: image)
+            iconView.tintColor = style.iconTintColor
+            iconView.contentMode = .scaleAspectFit
+            iconView.setContentHuggingPriority(.required, for: .horizontal)
+            iconView.setContentCompressionResistancePriority(.required, for: .horizontal)
+            NSLayoutConstraint.activate([
+                iconView.widthAnchor.constraint(equalToConstant: style.iconSize),
+                iconView.heightAnchor.constraint(equalToConstant: style.iconSize)
+            ])
+            return iconView
+        }
+
+        let badge = UIView()
+        badge.backgroundColor = badgeColor
+        badge.layer.cornerRadius = style.iconBadgeCornerRadius
+        badge.layer.cornerCurve = .continuous
+        badge.setContentHuggingPriority(.required, for: .horizontal)
+        badge.setContentCompressionResistancePriority(.required, for: .horizontal)
+
+        let glyph = UIImageView(image: image.withRenderingMode(.alwaysTemplate))
+        glyph.tintColor = style.iconGlyphColor
+        glyph.contentMode = .scaleAspectFit
+        glyph.translatesAutoresizingMaskIntoConstraints = false
+        badge.addSubview(glyph)
+
+        NSLayoutConstraint.activate([
+            badge.widthAnchor.constraint(equalToConstant: style.iconBadgeSize),
+            badge.heightAnchor.constraint(equalToConstant: style.iconBadgeSize),
+            glyph.centerXAnchor.constraint(equalTo: badge.centerXAnchor),
+            glyph.centerYAnchor.constraint(equalTo: badge.centerYAnchor),
+            glyph.widthAnchor.constraint(equalToConstant: style.iconGlyphSize),
+            glyph.heightAnchor.constraint(equalToConstant: style.iconGlyphSize)
+        ])
+        return badge
+    }
+
+    // MARK: Dynamic colors (CGColors don't follow Dark Mode on their own)
+
+    private func updateDynamicColors() {
+        let style = item.style
+        layer.shadowColor = style.shadowColor.resolvedColor(with: traitCollection).cgColor
+        cardView.layer.borderColor = style.borderColor?.resolvedColor(with: traitCollection).cgColor
     }
 
     public override func layoutSubviews() {
         super.layoutSubviews()
-        layer.shadowColor = item.style.shadowColor.resolvedColor(with: traitCollection).cgColor
+        updateDynamicColors()
         layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: item.style.cornerRadius).cgPath
+    }
+
+    public override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateDynamicColors()
     }
 
     private func pin(_ child: UIView, to parent: UIView) {
